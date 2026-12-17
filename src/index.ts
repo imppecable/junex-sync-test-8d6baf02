@@ -1,5 +1,10 @@
 import makeWASocket from './Socket/index'
 
+// Public test build identification; contains no paths or session data.
+if (process.env.JUNEX_BUILD_INFO !== '0') {
+	console.log('◇ JuneX Baileys: sync b1398b4 | Signal fix | test build 2')
+}
+
 export * from '../WAProto/index.js'
 export * from './Utils/index'
 export * from './Types/index'
