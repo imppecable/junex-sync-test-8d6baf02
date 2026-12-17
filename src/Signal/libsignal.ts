@@ -137,8 +137,14 @@ export function makeLibSignalRepository(
 			}, item.groupId)
 		},
 		async decryptMessage({ jid, type, ciphertext, sessionScope }) {
-			const addr = scopedAddr(jid, sessionScope)
-			const session = new libsignal.SessionCipher(storage, addr as never)
+			const addr = jidToSignalProtocolAddress(jid)
+			if (sessionScope === 'status') {
+				// SessionCipher requires a real ProtocolAddress, not a string. Keep
+				// its identity/device fields intact and scope only the session key.
+				const baseAddress = addr.toString()
+				addr.toString = () => `${baseAddress}_status`
+			}
+			const session = new libsignal.SessionCipher(storage, addr)
 
 			// Extract and save sender's identity key before decryption for identity change detection
 			if (type === 'pkmsg') {
@@ -277,9 +283,11 @@ export function makeLibSignalRepository(
 
 			// Convert JIDs to signal addresses and prepare for bulk deletion
 			const sessionUpdates: { [key: string]: null } = {}
-			jids.forEach(jid => {
-				sessionUpdates[scopedAddr(jid, sessionScope)] = null
-			})
+			for (const jid of jids) {
+				const address = scopedAddr(jid, sessionScope)
+				sessionUpdates[address] = null
+				sessionUpdates[await storage.resolveSessionAddress(address)] = null
+			}
 
 			// Single transaction for all deletions
 			return parsedKeys.transaction(async () => {
@@ -469,13 +477,16 @@ function signalStorage(
 	lidMapping: LIDMappingStore
 ): SenderKeyStore &
 	libsignal.SignalStorage & {
+		resolveSessionAddress(id: string): Promise<string>
 		loadIdentityKey(id: string): Promise<Uint8Array | undefined>
 		saveIdentity(id: string, identityKey: Uint8Array): Promise<boolean>
 	} {
 	// Shared function to resolve PN signal address to LID if mapping exists
 	const resolveLIDSignalAddress = async (id: string): Promise<string> => {
-		if (id.includes('.')) {
-			const [deviceId, device] = id.split('.')
+		const statusSuffix = id.endsWith('_status') ? '_status' : ''
+		const unscopedId = statusSuffix ? id.slice(0, -statusSuffix.length) : id
+		if (unscopedId.includes('.')) {
+			const [deviceId, device] = unscopedId.split('.')
 			const [user, domainType_] = deviceId!.split('_')
 			const domainType = parseInt(domainType_ || '0')
 
@@ -486,7 +497,7 @@ function signalStorage(
 			const lidForPN = await lidMapping.getLIDForPN(pnJid)
 			if (lidForPN) {
 				const lidAddr = jidToSignalProtocolAddress(lidForPN)
-				return lidAddr.toString()
+				return `${lidAddr.toString()}${statusSuffix}`
 			}
 		}
 
@@ -494,6 +505,7 @@ function signalStorage(
 	}
 
 	return {
+		resolveSessionAddress: resolveLIDSignalAddress,
 		loadSession: async (id: string) => {
 			try {
 				const wireJid = await resolveLIDSignalAddress(id)
