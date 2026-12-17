@@ -16,6 +16,7 @@ import { type BinaryNode, getBinaryNodeChild, getBinaryNodeChildBuffer } from '.
 const channel = '1234567890@newsletter'
 const sendNode = jest.fn<(node: BinaryNode) => Promise<void>>()
 const upsertMessage = jest.fn<(message: WAMessage, type: 'append') => Promise<void>>()
+const messageMutex = makeKeyedMutex()
 const registerSocketEndHandler = jest.fn<(handler: () => void) => void>()
 const mediaConn: MediaConnInfo = {
 	auth: 'test-auth',
@@ -28,7 +29,7 @@ jest.unstable_mockModule('../../Socket/newsletter', () => ({
 	makeNewsletterSocket: () => ({
 		authState: { creds: { me: { id: '1234567890@s.whatsapp.net' } }, keys: { get: async () => ({}) } },
 		ev: new EventEmitter(),
-		messageMutex: makeKeyedMutex(),
+		messageMutex,
 		upsertMessage,
 		ws: new EventEmitter(),
 		signalRepository: { lidMapping: { getLIDForPN: jest.fn() } },
@@ -83,6 +84,15 @@ describe('publishing newsletter messages', () => {
 		} else {
 			delete (process.versions as { bun?: string }).bun
 		}
+	})
+
+	it('uses the chat key when emitting an outgoing message', async () => {
+		const mutexSpy = jest.spyOn(messageMutex, 'mutex')
+		sock = makeMessagesRecvSocket({ ...DEFAULT_CONNECTION_CONFIG, emitOwnEvents: true })
+		const sent = await sock.sendMessage(channel, { text: 'synthetic test' }, { messageId: 'own-event-test' })
+		await setImmediate()
+		expect(mutexSpy).toHaveBeenCalledWith(channel, expect.any(Function))
+		expect(upsertMessage).toHaveBeenCalledWith(sent, 'append')
 	})
 
 	it.each<[string, AnyMessageContent, keyof proto.IMessage]>([
