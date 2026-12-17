@@ -63,15 +63,15 @@ export function makeLibSignalRepository(
 	}
 
 	// Run after the decrypt transaction closes; limit recovery to this PN/LID session pair.
-	const healStaleSession = async (jid: string) => {
+	const healStaleSession = async (jid: string, sessionScope?: string) => {
 		try {
 			const jids = [jid]
 			const counterpart =
 				isLidUser(jid) || isHostedLidUser(jid) ? await lidMapping.getPNForLID(jid) : await lidMapping.getLIDForPN(jid)
 			if (counterpart && counterpart !== jid) jids.push(counterpart)
 
-			await repository.deleteSession(jids)
-			logger.warn({ jid, jids }, '[BADMAC-HEAL] dropped stale session after repeated decrypt failures')
+			await repository.deleteSession(jids, sessionScope)
+			logger.warn({ jid, jids, sessionScope }, '[BADMAC-HEAL] dropped stale session after repeated decrypt failures')
 		} catch (err) {
 			logger.debug({ jid, err }, '[BADMAC-HEAL] heal attempt failed; continuing without it')
 		}
@@ -179,8 +179,8 @@ export function makeLibSignalRepository(
 					return await doDecrypt()
 				}, jid)
 			} catch (err) {
-				if (isStaleSessionError(err) && badMacHeal.noteFailure(jid)) {
-					await healStaleSession(jid)
+				if (isStaleSessionError(err) && badMacHeal.noteFailure(`${sessionScope === 'status' ? 'status' : 'ordinary'}:${jid}`)) {
+					await healStaleSession(jid, sessionScope)
 				}
 
 				// Keep the original decrypt failure visible to the caller's normal retry path.
