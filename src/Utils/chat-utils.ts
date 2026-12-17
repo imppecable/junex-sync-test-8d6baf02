@@ -136,11 +136,10 @@ export const newLTHashState = (): LTHashState => ({ version: 0, hash: Buffer.all
  * An app-state patch may only be sent when the collection has a version we
  * actually synced.
  *
- * `sendAppStatePatch` writes `version = state.version - 1`, and a collection
- * that was never synced locally starts at version 0 (`newLTHashState`) — which
- * puts `version="-1"` on the wire, a stanza WhatsApp should never receive. A
- * collection parked on a missing sync key has no usable state at all. Both cases
- * are refused here, before anything is encoded or sent.
+ * A collection at local version 0 may not have a verified synced state. We
+ * conservatively refuse to write it until sync establishes a usable version.
+ * A collection parked on a missing sync key is refused as well. Note that
+ * encoding increments the state version before the wire version is derived.
  */
 export const assertAppStatePatchReady = (
 	name: string,
@@ -156,7 +155,7 @@ export const assertAppStatePatchReady = (
 
 	if (!version) {
 		throw new Boom(
-			`app state "${name}" has never been synced locally (version ${version || 0}); refusing to send a patch that would carry version -1`,
+			`app state "${name}" has no verified synced local state (version ${version || 0}); refusing to send an app-state patch`,
 			{ statusCode: 400 }
 		)
 	}

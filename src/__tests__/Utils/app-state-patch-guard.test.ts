@@ -7,14 +7,14 @@ import {
 } from '../../Utils/chat-utils'
 
 describe('app state patch guard', () => {
-	it('refuses a collection that was never synced (version 0 would go out as -1)', () => {
-		expect(() => assertAppStatePatchReady('regular_low', 0)).toThrow(/never been synced/)
-		expect(() => assertAppStatePatchReady('regular_low', undefined)).toThrow(/never been synced/)
-		// the error names the danger explicitly
+	it('refuses a collection without a verified synced version', () => {
+		expect(() => assertAppStatePatchReady('regular_low', 0)).toThrow(/no verified synced local state/)
+		expect(() => assertAppStatePatchReady('regular_low', undefined)).toThrow(/no verified synced local state/)
+		// the error identifies the missing verified state
 		try {
 			assertAppStatePatchReady('regular_high', 0)
 		} catch (error: any) {
-			expect(error.message).toContain('version -1')
+			expect(error.message).toContain('version 0')
 			expect(error.output?.statusCode).toBe(400)
 		}
 	})
@@ -46,7 +46,7 @@ describe('dry run description', () => {
 		expect(described.nextVersion).toBe(12)
 	})
 
-	it('makes the bad case obvious: a version 0 collection would send -1', () => {
+	it('describes a raw unencoded version 0 state as -1 (not the encoded wire version)', () => {
 		const patchCreate = chatModificationToAppPatch({ pin: true }, '1@lid')
 		const described = describeAppStatePatch(patchCreate, newLTHashState(), null)
 

@@ -987,7 +987,9 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		}
 
 		// never write to a collection that is parked on a missing sync key
-		assertAppStatePatchReady(name, undefined, { blocked: blockedCollections.has(name) })
+		if (blockedCollections.has(name)) {
+			assertAppStatePatchReady(name, undefined, { blocked: true })
+		}
 
 		let initial: LTHashState
 		let encodeResult: { patch: proto.ISyncdPatch; state: LTHashState }
@@ -1001,8 +1003,9 @@ export const makeChatsSocket = (config: SocketConfig) => {
 				const { [name]: currentSyncVersion } = await authState.keys.get('app-state-sync-version', [name])
 				initial = currentSyncVersion ? ensureLTHashStateVersion(currentSyncVersion) : newLTHashState()
 
-				// a collection we never synced would go out as version="-1": refuse
-				assertAppStatePatchReady(name, initial.version)
+				// Conservatively refuse a collection without a verified synced version,
+				// including one newly blocked during the resync above.
+				assertAppStatePatchReady(name, initial.version, { blocked: blockedCollections.has(name) })
 
 				encodeResult = await encodeSyncdPatch(patchCreate, myAppStateKeyId, initial, getAppStateSyncKey)
 				const { patch, state } = encodeResult
